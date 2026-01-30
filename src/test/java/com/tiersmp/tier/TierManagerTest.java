@@ -1,0 +1,199 @@
+package com.tiersmp.tier;
+
+import com.tiersmp.TierSMPPlugin;
+import com.tiersmp.model.KillRecord;
+import com.tiersmp.model.TierChangeEntry;
+import com.tiersmp.pvp.DamageTracker;
+import com.tiersmp.storage.TierStorage;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit tests for TierManager: tier gain/loss, 24h cooldown, victim fought back,
+ * min/max tier, repeated kills, cross-tier kills.
+ */
+class TierManagerTest {
+
+    @TempDir
+    Path tempDir;
+    private TierSMPPlugin plugin;
+    private TierStorage storage;
+    private TierManager tierManager;
+    private DamageTracker damageTracker;
+    private TierBuffConfig buffConfig;
+    private UUID killerId;
+    private UUID victimId;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        plugin = mock(TierSMPPlugin.class);
+        File dataFolder = tempDir.resolve("TierSMP").toFile();
+        dataFolder.mkdirs();
+        when(plugin.getDataFolder()).thenReturn(dataFolder);
+        when(plugin.getLogger()).thenReturn(java.util.logging.Logger.getLogger("TierSMP"));
+        when(plugin.getConfig()).thenReturn(new org.bukkit.configuration.file.YamlConfiguration());
+        doNothing().when(plugin).saveConfig();
+
+        buffConfig = new TierBuffConfig(plugin);
+        buffConfig.load();
+
+        storage = new TierStorage(plugin);
+        assertTrue(storage.initialize());
+
+        damageTracker = new DamageTracker(plugin);
+        when(plugin.getDamageTracker()).thenReturn(damageTracker);
+        when(plugin.getStorage()).thenReturn(storage);
+
+        tierManager = new TierManager(plugin, storage, buffConfig);
+        when(plugin.getTierManager()).thenReturn(tierManager);
+
+        killerId = UUID.randomUUID();
+        victimId = UUID.randomUUID();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (storage != null) storage.close();
+    }
+
+    @Test
+    @DisplayName("Tier gain/loss: killer +1, victim -2, min 1 max 10")
+    void tierGainAndLoss() {
+        storage.setTier(killerId, "Killer", 3);
+        storage.setTier(victimId, "Victim", 5);
+        // Victim must have "fought back" (damaged killer) for killer to gain tier
+        org.bukkit.entity.Player victimPlayer = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player killerPlayer = mock(org.bukkit.entity.Player.class);
+        when(victimPlayer.getUniqueId()).thenReturn(victimId);
+        when(killerPlayer.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(victimPlayer, killerPlayer, 2.0); // victim damaged killer = fought back
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertTrue(changed);
+        assertEquals(4, storage.getTier(killerId));
+        assertEquals(3, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("Killer at max tier 10 does not go above 10")
+    void killerMaxTierCap() {
+        storage.setTier(killerId, "Killer", 10);
+        storage.setTier(victimId, "Victim", 5);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        when(v.getName()).thenReturn("Victim");
+        when(k.getName()).thenReturn("Killer");
+        damageTracker.recordPvPDamage(v, k, 2.0);
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertTrue(changed);
+        assertEquals(10, storage.getTier(killerId));
+        assertEquals(3, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("Victim at tier 1 or 2 stays at min 1")
+    void victimMinTierFloor() {
+        storage.setTier(killerId, "Killer", 2);
+        storage.setTier(victimId, "Victim", 1);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertTrue(changed);
+        assertEquals(3, storage.getTier(killerId));
+        assertEquals(1, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("No tier gain if victim did not fight back")
+    void noGainIfVictimDidNotFightBack() {
+        storage.setTier(killerId, "Killer", 2);
+        storage.setTier(victimId, "Victim", 4);
+        // Do NOT record any damage from victim to killer
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertFalse(changed);
+        assertEquals(2, storage.getTier(killerId));
+        assertEquals(2, storage.getTier(victimId)); // victim still loses 2
+    }
+
+    @Test
+    @DisplayName("No tier gain if killer killed same victim within 24h")
+    void noGainSameVictimWithin24h() {
+        storage.setTier(killerId, "Killer", 2);
+        storage.setTier(victimId, "Victim", 4);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+
+        tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertEquals(3, storage.getTier(killerId));
+        assertEquals(2, storage.getTier(victimId));
+
+        // Second kill same victim: killer should not gain
+        storage.setTier(victimId, "Victim", 3);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+        boolean second = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertFalse(second);
+        assertEquals(3, storage.getTier(killerId));
+        assertEquals(1, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("Admin set and reset tier")
+    void adminSetAndReset() {
+        storage.setTier(killerId, "Killer", 5);
+        tierManager.setTier(killerId, "Killer", 8);
+        assertEquals(8, storage.getTier(killerId));
+        tierManager.resetTier(killerId, "Killer");
+        assertEquals(1, storage.getTier(killerId));
+    }
+
+    @Test
+    @DisplayName("Latest kills and tier history recorded")
+    void latestKillsAndHistoryRecorded() {
+        storage.setTier(killerId, "Killer", 2);
+        storage.setTier(victimId, "Victim", 4);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+        tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+
+        List<KillRecord> kills = tierManager.getLatestKills(20);
+        assertFalse(kills.isEmpty());
+        assertEquals("Killer", kills.get(0).getKillerName());
+        assertEquals("Victim", kills.get(0).getVictimName());
+        assertEquals(2, kills.get(0).getKillerTierBefore());
+        assertEquals(3, kills.get(0).getKillerTierAfter());
+        assertEquals(4, kills.get(0).getVictimTierBefore());
+        assertEquals(2, kills.get(0).getVictimTierAfter());
+
+        List<TierChangeEntry> histKiller = tierManager.getTierHistory(killerId, 10);
+        assertFalse(histKiller.isEmpty());
+        assertEquals(TierChangeEntry.Reason.PVP_KILL, histKiller.get(0).getReason());
+        List<TierChangeEntry> histVictim = tierManager.getTierHistory(victimId, 10);
+        assertFalse(histVictim.isEmpty());
+        assertEquals(TierChangeEntry.Reason.PVP_DEATH, histVictim.get(0).getReason());
+    }
+}

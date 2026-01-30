@@ -1,0 +1,28 @@
+# TierSMP - Tier-based PvP SMP Plugin
+# Compatible with Paper 1.20+
+name: TierSMP
+version: ${project.version}
+main: com.tiersmp.TierSMPPlugin
+api-version: '1.20'
+author: TierSMP
+description: Tier-based PvP with steal mechanics, buffs, and persistent storage.
+# Optional: use PlaceholderAPI for %tiersmp_tier% in your tab plugin's layout
+softdepend: [PlaceholderAPI]
+
+# Commands
+commands:
+  tier:
+    description: View your tier, top players, info, or help.
+    usage: /tier [top|info|help]
+  tieradmin:
+    description: Admin commands for tier management and logs.
+    usage: /tieradmin <latestkills|player|set|reset|log|reload> [args]
+
+# Permissions
+permissions:
+  tiersmp.use:
+    description: Use /tier commands
+    default: true
+  tiersmp.admin:
+    description: Use /tieradmin commands
+    default: op

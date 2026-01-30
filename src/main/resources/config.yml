@@ -1,0 +1,25 @@
+# TierSMP Configuration
+# Compatible with Paper 1.20+
+
+# Minimum damage (in half-hearts) the victim must deal to the killer to count as "fought back"
+# If victim did not fight back, killer does not gain a tier (victim still loses 2)
+pvp:
+  min-victim-damage-half-hearts: 1.0
+
+# Admin logging: log tier changes and PvP events to console
+admin-logging: true
+
+# Tab list: show tier in front of player names (e.g. "[Tier 5] PlayerName")
+# If you use TAB plugin: TAB blocks other plugins from setting tab names. Use PlaceholderAPI in TAB instead:
+#   In plugins/TAB/groups.yml set _DEFAULT_: tabprefix: "&7[Tier %tiersmp_tier%] &r" (or tabsuffix).
+#   See README "Showing tier with TAB plugin" and https://github.com/NEZNAMY/TAB/wiki/Feature-guide:-Tablist-name-formatting
+# If you use another tab plugin: lower refresh-ticks (e.g. 20) so we overwrite it more often.
+tab-list:
+  show-tier: true
+  # How often (in ticks, 20 = 1 second) to refresh tab names. Lower = more overwrites vs other plugins, higher = less server load.
+  refresh-ticks: 40
+
+# Tier buff values are defined in code defaults; override here if needed
+# tiers.2.mining-multiplier: 5
+# tiers.2.extra-hearts: 2
+# etc.
