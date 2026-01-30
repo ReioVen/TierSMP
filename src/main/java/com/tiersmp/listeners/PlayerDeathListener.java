@@ -10,8 +10,8 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 
 /**
  * Handles PvP death: only the final-blow killer gets credit.
- * Applies tier change (killer +1, victim -2) after validation (24h cooldown, victim fought back).
- * Sets custom death message: "PlayerA stole a Tier from PlayerB (−2 Tiers)".
+ * Applies tier change (killer gain scales with victim tier; victim loses 2 or 3) after validation.
+ * Sets custom death message with actual tier loss.
  */
 public class PlayerDeathListener implements Listener {
 
@@ -44,11 +44,12 @@ public class PlayerDeathListener implements Listener {
                 victim.getName()
         );
 
-        // Custom death message: "PlayerA stole a Tier from PlayerB (−2 Tiers)"
-        int victimTierAfter = Math.max(1, victimTierBefore - 2);
-        int lost = victimTierBefore - victimTierAfter;
-        String msg = String.format("%s stole a Tier from %s (−%d Tier%s)",
-                killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s");
+        // Custom death message with actual tier loss (victim loses 2 or 3 depending on tier)
+        int victimTierNew = plugin.getTierManager().getTier(victim.getUniqueId());
+        int lost = victimTierBefore - victimTierNew;
+        String msg = lost > 0
+                ? String.format("%s stole tiers from %s (−%d Tier%s)", killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s")
+                : String.format("%s killed %s", killer.getName(), victim.getName());
         try {
             event.deathMessage(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(org.bukkit.ChatColor.GRAY + msg));
         } catch (NoClassDefFoundError | Exception ignored) {
@@ -59,7 +60,6 @@ public class PlayerDeathListener implements Listener {
 
         // Refresh buffs and TAB list for killer and victim (hearts, mining speed, tab name)
         int killerTier = plugin.getTierManager().getTier(killer.getUniqueId());
-        int victimTierNew = plugin.getTierManager().getTier(victim.getUniqueId());
         TierBuffsApplier applier = plugin.getTierBuffsApplier();
         if (applier != null) {
             applier.applyBuffs(killer, killerTier);

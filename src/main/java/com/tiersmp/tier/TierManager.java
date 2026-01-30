@@ -13,11 +13,17 @@ import java.util.UUID;
 /**
  * Core tier logic: gain/loss on PvP kill, validation (final blow, 24h cooldown, victim fought back),
  * and recording kill + tier history.
+ * Killer gain scales with victim tier (higher victim = more gain). Tiers 8–10 lose 3 on death; others lose 2.
  */
 public class TierManager {
 
-    private static final int KILLER_GAIN = 1;
-    private static final int VICTIM_LOSS = 2;
+    /** Victim tiers 8, 9, 10 lose this many tiers on death. */
+    private static final int VICTIM_LOSS_HIGH = 3;
+    /** Victim tiers 1–7 lose this many tiers on death. */
+    private static final int VICTIM_LOSS_NORMAL = 2;
+    /** Victim at or above this tier loses VICTIM_LOSS_HIGH. */
+    private static final int HIGH_TIER_THRESHOLD = 8;
+
     private static final int MIN_TIER = TierBuffConfig.getMinTier();
     private static final int MAX_TIER = TierBuffConfig.getMaxTier();
 
@@ -53,7 +59,8 @@ public class TierManager {
     /**
      * Process a PvP kill: only the final-blow killer is passed.
      * Validates: different players, killer did not kill this victim in last 24h, victim fought back.
-     * Applies: killer +1 tier (cap 10), victim -2 tiers (floor 1). Records kill and tier history.
+     * Killer gain scales with victim tier: gain = floor((victim - killer + 1) / 2), cap 10.
+     * Victim loss: tiers 8–10 lose 3, tiers 1–7 lose 2 (floor 1). Records kill and tier history.
      *
      * @param killerId final-blow killer
      * @param killerName killer display name
@@ -81,9 +88,12 @@ public class TierManager {
             return false;
         }
 
-        // Apply killer +1 (cap 10), victim -2 (floor 1)
-        int killerTierAfter = Math.min(MAX_TIER, killerTierBefore + KILLER_GAIN);
-        int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - VICTIM_LOSS);
+        // Killer gain scales with tier difference: higher victim = more gain (e.g. tier 1 kills 4 → +2, tier 3 kills 9 → +3)
+        int killerGain = Math.max(0, (victimTierBefore - killerTierBefore + 1) / 2);
+        int killerTierAfter = Math.min(MAX_TIER, killerTierBefore + killerGain);
+        // Victim loss: tiers 8–10 lose 3, others lose 2
+        int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;
+        int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - victimLoss);
 
         storage.setTier(killerId, killerName, killerTierAfter);
         storage.setTier(victimId, victimName, victimTierAfter);
@@ -101,10 +111,11 @@ public class TierManager {
         return true;
     }
 
-    /** Apply only victim -2 tiers when killer does not get tier (cooldown or no fight back). Still records kill for admin logs. */
+    /** Apply only victim loss (no killer gain) when cooldown or no fight back. Tiers 8–10 lose 3, others lose 2. */
     private void applyVictimLossOnly(UUID killerId, String killerName, int killerTierBefore,
                                       UUID victimId, String victimName, int victimTierBefore) {
-        int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - VICTIM_LOSS);
+        int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;
+        int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - victimLoss);
         storage.setTier(victimId, victimName, victimTierAfter);
         storage.recordKill(killerId, killerName, victimId, victimName,
                 killerTierBefore, killerTierBefore, victimTierBefore, victimTierAfter);

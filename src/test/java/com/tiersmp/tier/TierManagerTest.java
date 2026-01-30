@@ -68,7 +68,7 @@ class TierManagerTest {
     }
 
     @Test
-    @DisplayName("Tier gain/loss: killer +1, victim -2, min 1 max 10")
+    @DisplayName("Tier gain scales with victim; victim loses 2 (or 3 if tier 8+)")
     void tierGainAndLoss() {
         storage.setTier(killerId, "Killer", 3);
         storage.setTier(victimId, "Victim", 5);
@@ -81,6 +81,7 @@ class TierManagerTest {
 
         boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
         assertTrue(changed);
+        // Killer gain = floor((5-3+1)/2) = 1 → killer 4. Victim tier 5 loses 2 → 3.
         assertEquals(4, storage.getTier(killerId));
         assertEquals(3, storage.getTier(victimId));
     }
@@ -105,7 +106,7 @@ class TierManagerTest {
     }
 
     @Test
-    @DisplayName("Victim at tier 1 or 2 stays at min 1")
+    @DisplayName("Victim at tier 1 stays at min 1; killer gain 0 when killing lower tier")
     void victimMinTierFloor() {
         storage.setTier(killerId, "Killer", 2);
         storage.setTier(victimId, "Victim", 1);
@@ -117,12 +118,13 @@ class TierManagerTest {
 
         boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
         assertTrue(changed);
-        assertEquals(3, storage.getTier(killerId));
+        // Killer gain = floor((1-2+1)/2) = 0 (killing lower tier). Victim 1-2 = floor 1.
+        assertEquals(2, storage.getTier(killerId));
         assertEquals(1, storage.getTier(victimId));
     }
 
     @Test
-    @DisplayName("No tier gain if victim did not fight back")
+    @DisplayName("No tier gain if victim did not fight back; victim still loses 2")
     void noGainIfVictimDidNotFightBack() {
         storage.setTier(killerId, "Killer", 2);
         storage.setTier(victimId, "Victim", 4);
@@ -131,7 +133,7 @@ class TierManagerTest {
         boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
         assertFalse(changed);
         assertEquals(2, storage.getTier(killerId));
-        assertEquals(2, storage.getTier(victimId)); // victim still loses 2
+        assertEquals(2, storage.getTier(victimId)); // victim tier 4 loses 2
     }
 
     @Test
@@ -146,16 +148,35 @@ class TierManagerTest {
         damageTracker.recordPvPDamage(v, k, 2.0);
 
         tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        // Killer 2, victim 4: gain = floor((4-2+1)/2)=1 → killer 3; victim 4-2=2
         assertEquals(3, storage.getTier(killerId));
         assertEquals(2, storage.getTier(victimId));
 
-        // Second kill same victim: killer should not gain
+        // Second kill same victim: killer should not gain (cooldown)
         storage.setTier(victimId, "Victim", 3);
         damageTracker.recordPvPDamage(v, k, 2.0);
         boolean second = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
         assertFalse(second);
         assertEquals(3, storage.getTier(killerId));
         assertEquals(1, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("Victim tier 8–10 loses 3 on death")
+    void victimHighTierLosesThree() {
+        storage.setTier(killerId, "Killer", 2);
+        storage.setTier(victimId, "Victim", 9);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertTrue(changed);
+        // Killer gain = floor((9-2+1)/2) = 4 → killer 6. Victim tier 9 loses 3 → 6.
+        assertEquals(6, storage.getTier(killerId));
+        assertEquals(6, storage.getTier(victimId));
     }
 
     @Test
@@ -184,6 +205,7 @@ class TierManagerTest {
         assertFalse(kills.isEmpty());
         assertEquals("Killer", kills.get(0).getKillerName());
         assertEquals("Victim", kills.get(0).getVictimName());
+        // Killer 2, victim 4: gain 1 → killer 3; victim 4 loses 2 → 2
         assertEquals(2, kills.get(0).getKillerTierBefore());
         assertEquals(3, kills.get(0).getKillerTierAfter());
         assertEquals(4, kills.get(0).getVictimTierBefore());
