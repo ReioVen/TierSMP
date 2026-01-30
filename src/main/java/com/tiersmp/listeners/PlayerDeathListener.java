@@ -21,22 +21,17 @@ public class PlayerDeathListener implements Listener {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
         Player killer = victim.getKiller();
 
-        if (killer == null || !killer.getUniqueId().equals(victim.getUniqueId())) {
-            // Not PvP (no killer or killer is self)
-            return;
-        }
-
-        // Only different players count
-        if (killer.getUniqueId().equals(victim.getUniqueId())) {
+        if (killer == null || killer.getUniqueId().equals(victim.getUniqueId())) {
             return;
         }
 
         int victimTierBefore = plugin.getTierManager().getTier(victim.getUniqueId());
+        int killerTierBefore = plugin.getTierManager().getTier(killer.getUniqueId());
         boolean tierChanged = plugin.getTierManager().processPvPKill(
                 killer.getUniqueId(),
                 killer.getName(),
@@ -44,12 +39,22 @@ public class PlayerDeathListener implements Listener {
                 victim.getName()
         );
 
-        // Custom death message with actual tier loss (victim loses 2 or 3 depending on tier)
         int victimTierNew = plugin.getTierManager().getTier(victim.getUniqueId());
+        int killerTierNew = plugin.getTierManager().getTier(killer.getUniqueId());
         int lost = victimTierBefore - victimTierNew;
-        String msg = lost > 0
-                ? String.format("%s stole tiers from %s (−%d Tier%s)", killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s")
-                : String.format("%s killed %s", killer.getName(), victim.getName());
+        int gained = killerTierNew - killerTierBefore;
+
+        String msg;
+        if (lost > 0 && gained > 0) {
+            msg = String.format("%s stole tiers from %s (−%d for victim, +%d for killer)", killer.getName(), victim.getName(), lost, gained);
+        } else if (lost > 0) {
+            msg = String.format("%s stole tiers from %s (−%d Tier%s)", killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s");
+        } else if (gained > 0) {
+            msg = String.format("%s stole a tier from %s (+%d for killer)", killer.getName(), victim.getName(), gained);
+        } else {
+            msg = String.format("%s killed %s", killer.getName(), victim.getName());
+        }
+
         try {
             event.deathMessage(net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(org.bukkit.ChatColor.GRAY + msg));
         } catch (NoClassDefFoundError | Exception ignored) {
@@ -58,12 +63,10 @@ public class PlayerDeathListener implements Listener {
             } catch (Exception ignored2) { }
         }
 
-        // Refresh buffs and TAB list for killer and victim (hearts, mining speed, tab name)
-        int killerTier = plugin.getTierManager().getTier(killer.getUniqueId());
         TierBuffsApplier applier = plugin.getTierBuffsApplier();
         if (applier != null) {
-            applier.applyBuffs(killer, killerTier);
-            applier.updateTabListName(killer, killerTier);
+            applier.applyBuffs(killer, killerTierNew);
+            applier.updateTabListName(killer, killerTierNew);
             applier.applyBuffs(victim, victimTierNew);
             applier.updateTabListName(victim, victimTierNew);
         }

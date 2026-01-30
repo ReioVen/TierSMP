@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit tests for TierManager: tier gain/loss, 24h cooldown, victim fought back,
- * min/max tier, repeated kills, cross-tier kills.
+ * Unit tests for TierManager: tier gain/loss, victim fought back,
+ * min/max tier, repeated kills (no 24h cooldown), cross-tier kills.
  */
 class TierManagerTest {
 
@@ -106,7 +106,7 @@ class TierManagerTest {
     }
 
     @Test
-    @DisplayName("Victim at tier 1 stays at min 1; killer gain 0 when killing lower tier")
+    @DisplayName("Victim at tier 1 stays at min 1; killer gets min +1 for any valid kill")
     void victimMinTierFloor() {
         storage.setTier(killerId, "Killer", 2);
         storage.setTier(victimId, "Victim", 1);
@@ -118,8 +118,8 @@ class TierManagerTest {
 
         boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
         assertTrue(changed);
-        // Killer gain = floor((1-2+1)/2) = 0 (killing lower tier). Victim 1-2 = floor 1.
-        assertEquals(2, storage.getTier(killerId));
+        // Scaled gain = 0 but min gain 1 → killer 2+1=3. Victim 1-2 = floor 1.
+        assertEquals(3, storage.getTier(killerId));
         assertEquals(1, storage.getTier(victimId));
     }
 
@@ -137,8 +137,8 @@ class TierManagerTest {
     }
 
     @Test
-    @DisplayName("No tier gain if killer killed same victim within 24h")
-    void noGainSameVictimWithin24h() {
+    @DisplayName("No 24h cooldown: killing same victim twice gives tier both times")
+    void noCooldownSameVictimCanGainTwice() {
         storage.setTier(killerId, "Killer", 2);
         storage.setTier(victimId, "Victim", 4);
         org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
@@ -148,16 +148,32 @@ class TierManagerTest {
         damageTracker.recordPvPDamage(v, k, 2.0);
 
         tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
-        // Killer 2, victim 4: gain = floor((4-2+1)/2)=1 → killer 3; victim 4-2=2
         assertEquals(3, storage.getTier(killerId));
         assertEquals(2, storage.getTier(victimId));
 
-        // Second kill same victim: killer should not gain (cooldown)
+        // Second kill same victim: no cooldown, killer gains again
         storage.setTier(victimId, "Victim", 3);
         damageTracker.recordPvPDamage(v, k, 2.0);
         boolean second = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
-        assertFalse(second);
-        assertEquals(3, storage.getTier(killerId));
+        assertTrue(second);
+        assertEquals(4, storage.getTier(killerId)); // 3 + gain(3-3+1)/2=0 -> max(1,0)=1 -> 4
+        assertEquals(1, storage.getTier(victimId));
+    }
+
+    @Test
+    @DisplayName("Tier 1 vs tier 1: killer gets +1 (min gain), victim stays 1")
+    void tier1vsTier1MinGain() {
+        storage.setTier(killerId, "Killer", 1);
+        storage.setTier(victimId, "Victim", 1);
+        org.bukkit.entity.Player v = mock(org.bukkit.entity.Player.class);
+        org.bukkit.entity.Player k = mock(org.bukkit.entity.Player.class);
+        when(v.getUniqueId()).thenReturn(victimId);
+        when(k.getUniqueId()).thenReturn(killerId);
+        damageTracker.recordPvPDamage(v, k, 2.0);
+
+        boolean changed = tierManager.processPvPKill(killerId, "Killer", victimId, "Victim");
+        assertTrue(changed);
+        assertEquals(2, storage.getTier(killerId));
         assertEquals(1, storage.getTier(victimId));
     }
 

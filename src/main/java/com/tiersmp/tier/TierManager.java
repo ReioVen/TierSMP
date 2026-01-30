@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Core tier logic: gain/loss on PvP kill, validation (final blow, 24h cooldown, victim fought back),
- * and recording kill + tier history.
+ * Core tier logic: gain/loss on PvP kill, validation (final blow, victim fought back).
+ * No 24h cooldown: players can kill each other repeatedly and keep taking tiers.
  * Killer gain scales with victim tier (higher victim = more gain). Tiers 8–10 lose 3 on death; others lose 2.
  */
 public class TierManager {
@@ -59,14 +59,14 @@ public class TierManager {
     /**
      * Process a PvP kill: only the final-blow killer is passed.
      * Validates: different players, killer did not kill this victim in last 24h, victim fought back.
-     * Killer gain scales with victim tier: gain = floor((victim - killer + 1) / 2), cap 10.
-     * Victim loss: tiers 8–10 lose 3, tiers 1–7 lose 2 (floor 1). Records kill and tier history.
+     * Killer gain scales with victim tier: gain = floor((victim - killer + 1) / 2), min 1, cap 10.
+     * Victim loss: tiers 8–10 lose 3, tiers 1–7 lose 2 (floor 1). No 24h cooldown. Records kill and tier history.
      *
      * @param killerId final-blow killer
      * @param killerName killer display name
      * @param victimId victim
      * @param victimName victim display name
-     * @return true if tier was actually changed for killer (and victim); false if invalid/cooldown/no fight back
+     * @return true if tier was actually changed for killer (and victim); false if invalid/no fight back
      */
     public boolean processPvPKill(UUID killerId, String killerName, UUID victimId, String victimName) {
         if (killerId == null || victimId == null || killerId.equals(victimId)) {
@@ -76,20 +76,15 @@ public class TierManager {
         int killerTierBefore = storage.getTier(killerId);
         int victimTierBefore = storage.getTier(victimId);
 
-        // Cooldown: killer cannot gain tier if they killed this victim within 24h
-        if (storage.hasKilledWithinCooldown(killerId, victimId)) {
-            applyVictimLossOnly(killerId, killerName, killerTierBefore, victimId, victimName, victimTierBefore);
-            return false;
-        }
-
-        // Victim must have fought back (minimum damage to killer)
+        // Victim must have fought back (minimum damage to killer); no 24h cooldown
         if (!plugin.getDamageTracker().victimFoughtBack(victimId, killerId)) {
             applyVictimLossOnly(killerId, killerName, killerTierBefore, victimId, victimName, victimTierBefore);
             return false;
         }
 
-        // Killer gain scales with tier difference: higher victim = more gain (e.g. tier 1 kills 4 → +2, tier 3 kills 9 → +3)
-        int killerGain = Math.max(0, (victimTierBefore - killerTierBefore + 1) / 2);
+        // Killer gain scales with tier difference; minimum +1 for any valid kill (so tier 1 vs tier 1 still gives +1)
+        int scaledGain = (victimTierBefore - killerTierBefore + 1) / 2;
+        int killerGain = Math.max(1, Math.max(0, scaledGain));
         int killerTierAfter = Math.min(MAX_TIER, killerTierBefore + killerGain);
         // Victim loss: tiers 8–10 lose 3, others lose 2
         int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;
@@ -111,7 +106,7 @@ public class TierManager {
         return true;
     }
 
-    /** Apply only victim loss (no killer gain) when cooldown or no fight back. Tiers 8–10 lose 3, others lose 2. */
+    /** Apply only victim loss (no killer gain) when victim did not fight back. Tiers 8–10 lose 3, others lose 2. */
     private void applyVictimLossOnly(UUID killerId, String killerName, int killerTierBefore,
                                       UUID victimId, String victimName, int victimTierBefore) {
         int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;

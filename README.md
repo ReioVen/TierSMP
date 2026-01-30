@@ -26,7 +26,7 @@
 | **Killer gain** | `floor((victim_tier − killer_tier + 1) / 2)` (min 0, cap 10). Higher victim = more gain. |
 | **Examples** | Tier 1 kills 4 → +2 (becomes 3). Tier 3 kills 9 → +3 (becomes 6). Tier 6 kills 10 → +2 (becomes 8). |
 | **Victim loss** | Tiers **1–7**: lose **2**. Tiers **8–10**: lose **3**. Floor 1. |
-| **Cooldown** | Same killer/victim within 24h: killer gets no gain; victim still loses. |
+| **No 24h cooldown** | Players can kill each other repeatedly and keep taking tiers. |
 | **Fight back** | Victim must have damaged killer; else killer gets no gain; victim still loses. |
 
 ---
@@ -36,7 +36,7 @@
 - **Tiers 1–10** – Every player has a tier. PvP kill: **killer gain scales** with victim tier (higher victim = more gain, cap 10); **victim loses 2 tiers** (or **3 tiers** if victim was tier 8, 9, or 10), floor 1.
 - **Killer gain** – `gain = floor((victim_tier − killer_tier + 1) / 2)` (min 0). Examples: tier 1 kills tier 4 → +2 (killer becomes 3); tier 3 kills tier 9 → +3 (killer becomes 6); tier 6 kills tier 10 → +2 (killer becomes 8). Killing lower tiers gives 0 or 1.
 - **Victim loss** – Tiers **1–7** lose **2** on death. Tiers **8–10** lose **3** on death (min 1).
-- **Rules** – Only the final blow counts. No killer gain if you killed the same player in the last 24 hours or if the victim didn’t fight back (deal damage to you); victim still loses tiers.
+- **Rules** – Only the final blow counts. No 24h cooldown (repeated kills grant tier). Killer gains only if the victim fought back (deal damage to you); victim still loses tiers if they didn’t fight back.
 - **Buffs** – Mining speed, XP, mob drops, damage, potion duration, and extra hearts scale by tier (see [Buff table](#buff-table)).
 - **Display** – Tab list and nametags can show `[Tier X]` (with [TAB + PlaceholderAPI](#showing-tier-with-tab-plugin)). Death message shows actual tier loss.
 - **Data** – Stored in SQLite (`plugins/TierSMP/tiers.db`). Survives reloads and restarts.
