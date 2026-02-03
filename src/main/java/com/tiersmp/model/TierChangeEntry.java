@@ -9,8 +9,9 @@ import java.util.UUID;
 public class TierChangeEntry {
 
     public enum Reason {
-        PVP_KILL,      // +1 from final blow
-        PVP_DEATH,     // -2 as victim
+        PVP_KILL,      // +tier from final blow
+        PVP_DEATH,     // -2 or -3 as victim
+        FARMING_PENALTY, // killer lost 1 for repeatedly killing same victim
         ADMIN_SET,
         ADMIN_RESET
     }

@@ -237,6 +237,29 @@ public class TierStorage {
         return false;
     }
 
+    /**
+     * True if this killer has killed this victim at least once within the given window (ms).
+     * Used for anti-farming: repeat kills within the window make the killer lose 1 tier instead of gaining.
+     */
+    public boolean hasKilledWithinFarmingWindow(UUID killerId, UUID victimId, long windowMs) {
+        if (windowMs <= 0) return false;
+        String sql = "SELECT timestamp_ms FROM kill_records WHERE killer_uuid = ? AND victim_uuid = ? " +
+                     "ORDER BY timestamp_ms DESC LIMIT 1";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, killerId.toString());
+            ps.setString(2, victimId.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    long then = rs.getLong("timestamp_ms");
+                    return (System.currentTimeMillis() - then) < windowMs;
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().warning("hasKilledWithinFarmingWindow failed: " + e.getMessage());
+        }
+        return false;
+    }
+
     /** Get last N kill records (for /tieradmin latestkills). */
     public List<KillRecord> getLatestKills(int limit) {
         List<KillRecord> list = new ArrayList<>();

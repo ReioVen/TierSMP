@@ -87,11 +87,9 @@ public class TierCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.YELLOW + "Tiers 1–10. Kill players to steal Tier; die in PvP to lose Tier.");
         sender.sendMessage("");
         sender.sendMessage(ChatColor.GOLD + "Tier stealing:");
-        sender.sendMessage(ChatColor.GRAY + "  • Killer: +1 Tier (max 10)");
-        sender.sendMessage(ChatColor.GRAY + "  • Victim: −2 Tiers (min 1)");
-        sender.sendMessage(ChatColor.GRAY + "  • Only the final blow counts.");
-        sender.sendMessage(ChatColor.GRAY + "  • You don't gain Tier if you killed the same player in the last 24 hours.");
-        sender.sendMessage(ChatColor.GRAY + "  • You don't gain Tier if the victim didn't fight back (deal damage to you).");
+        sender.sendMessage(ChatColor.GRAY + "  • Killer gains tier (scaled, 1 less than before = drain) on first kill of that victim in 24h — no fight-back required.");
+        sender.sendMessage(ChatColor.GRAY + "  • Victim: −3 or −4 Tiers (min 1). Only the final blow counts.");
+        sender.sendMessage(ChatColor.GRAY + "  • 24h cooldown (persistent): only ONE kill per victim per 24h gives you tier. Revenge works once; killing them 20x = tier only on first, then no gain.");
         sender.sendMessage("");
         sender.sendMessage(ChatColor.GOLD + "Buffs:");
         sender.sendMessage(ChatColor.GRAY + "  • Higher Tier = more mining speed, XP, mob drops, potion duration, damage, and extra hearts.");
@@ -107,10 +105,9 @@ public class TierCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ChatColor.YELLOW + "/tier help" + ChatColor.GRAY + " — This guide");
         sender.sendMessage("");
         sender.sendMessage(ChatColor.GOLD + "Rules:");
-        sender.sendMessage(ChatColor.GRAY + "  • PvP kill: you +1 Tier, victim −2 Tiers.");
-        sender.sendMessage(ChatColor.GRAY + "  • Same victim within 24h = no Tier gain for you (victim still loses).");
-        sender.sendMessage(ChatColor.GRAY + "  • Victim must have damaged you (fought back) for you to gain Tier.");
-        sender.sendMessage(ChatColor.GRAY + "  • TAB shows [Tier X] Name. Death message: \"PlayerA stole a Tier from PlayerB (−2 Tiers)\".");
+        sender.sendMessage(ChatColor.GRAY + "  • PvP kill: you gain tier (drain: 1 less) on first kill of that victim in 24h; victim −3 or −4 Tiers.");
+        sender.sendMessage(ChatColor.GRAY + "  • 24h cooldown (persists after restart): one kill per victim per 24h gives tier; revenge once, then no gain.");
+        sender.sendMessage(ChatColor.GRAY + "  • TAB shows [Tier X] Name. Death message shows tier changes.");
         return true;
     }
 

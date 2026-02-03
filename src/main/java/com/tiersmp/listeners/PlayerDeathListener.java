@@ -2,6 +2,7 @@ package com.tiersmp.listeners;
 
 import com.tiersmp.TierSMPPlugin;
 import com.tiersmp.tier.TierBuffsApplier;
+import com.tiersmp.tier.TierManager;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -10,8 +11,8 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 
 /**
  * Handles PvP death: only the final-blow killer gets credit.
- * Applies tier change (killer gain scales with victim tier; victim loses 2 or 3) after validation.
- * Sets custom death message with actual tier loss.
+ * 24h cooldown (persistent): only one kill per (killer, victim) per 24h gives tier; revenge works once, then cooldown.
+ * Drain: killer gains 1 less, victim loses 1 more. Sets custom death message.
  */
 public class PlayerDeathListener implements Listener {
 
@@ -32,7 +33,7 @@ public class PlayerDeathListener implements Listener {
 
         int victimTierBefore = plugin.getTierManager().getTier(victim.getUniqueId());
         int killerTierBefore = plugin.getTierManager().getTier(killer.getUniqueId());
-        boolean tierChanged = plugin.getTierManager().processPvPKill(
+        TierManager.ProcessPvPResult result = plugin.getTierManager().processPvPKill(
                 killer.getUniqueId(),
                 killer.getName(),
                 victim.getUniqueId(),
@@ -45,7 +46,9 @@ public class PlayerDeathListener implements Listener {
         int gained = killerTierNew - killerTierBefore;
 
         String msg;
-        if (lost > 0 && gained > 0) {
+        if (result == TierManager.ProcessPvPResult.COOLDOWN) {
+            msg = String.format("%s killed %s (−%d Tier%s for victim; no tier gain – 24h cooldown)", killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s");
+        } else if (lost > 0 && gained > 0) {
             msg = String.format("%s stole tiers from %s (−%d for victim, +%d for killer)", killer.getName(), victim.getName(), lost, gained);
         } else if (lost > 0) {
             msg = String.format("%s stole tiers from %s (−%d Tier%s)", killer.getName(), victim.getName(), lost, lost == 1 ? "" : "s");
@@ -63,12 +66,14 @@ public class PlayerDeathListener implements Listener {
             } catch (Exception ignored2) { }
         }
 
-        TierBuffsApplier applier = plugin.getTierBuffsApplier();
-        if (applier != null) {
-            applier.applyBuffs(killer, killerTierNew);
-            applier.updateTabListName(killer, killerTierNew);
-            applier.applyBuffs(victim, victimTierNew);
-            applier.updateTabListName(victim, victimTierNew);
+        if (result == TierManager.ProcessPvPResult.APPLIED || result == TierManager.ProcessPvPResult.COOLDOWN) {
+            TierBuffsApplier applier = plugin.getTierBuffsApplier();
+            if (applier != null) {
+                applier.applyBuffs(killer, killerTierNew);
+                applier.updateTabListName(killer, killerTierNew);
+                applier.applyBuffs(victim, victimTierNew);
+                applier.updateTabListName(victim, victimTierNew);
+            }
         }
     }
 }

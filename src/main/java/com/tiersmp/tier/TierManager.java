@@ -11,16 +11,27 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Core tier logic: gain/loss on PvP kill, validation (final blow, victim fought back).
- * No 24h cooldown: players can kill each other repeatedly and keep taking tiers.
- * Killer gain scales with victim tier (higher victim = more gain). Tiers 8–10 lose 3 on death; others lose 2.
+ * Core tier logic: gain/loss on PvP kill. No fight-back required.
+ * 24h cooldown (persistent in DB): only ONE kill per (killer, victim) pair per 24h gives tier to the killer.
+ * So revenge works once (B kills A after A killed B = B gains), then 24h cooldown for further kills between the same pair.
+ * Drain: killer gains 1 less, victim loses 1 more (e.g. victim −3, killer +2). Tiers 8–10 lose 4; others lose 3.
  */
 public class TierManager {
 
-    /** Victim tiers 8, 9, 10 lose this many tiers on death. */
-    private static final int VICTIM_LOSS_HIGH = 3;
+    /** Result of processing a PvP kill. */
+    public enum ProcessPvPResult {
+        /** Tier changed normally (first kill of this victim in 24h: killer gained, victim lost). */
+        APPLIED,
+        /** 24h cooldown: killer already killed this victim in last 24h — no tier gain for killer, victim still loses. */
+        COOLDOWN,
+        /** Invalid (same player, null, etc.) — no tier change. */
+        SKIPPED
+    }
+
+    /** Victim tiers 8, 9, 10 lose this many tiers on death (drain: +1 more than before). */
+    private static final int VICTIM_LOSS_HIGH = 4;
     /** Victim tiers 1–7 lose this many tiers on death. */
-    private static final int VICTIM_LOSS_NORMAL = 2;
+    private static final int VICTIM_LOSS_NORMAL = 3;
     /** Victim at or above this tier loses VICTIM_LOSS_HIGH. */
     private static final int HIGH_TIER_THRESHOLD = 8;
 
@@ -58,44 +69,46 @@ public class TierManager {
 
     /**
      * Process a PvP kill: only the final-blow killer is passed.
-     * Validates: different players, killer did not kill this victim in last 24h, victim fought back.
-     * Killer gain scales with victim tier: gain = floor((victim - killer + 1) / 2), min 1, cap 10.
-     * Victim loss: tiers 8–10 lose 3, tiers 1–7 lose 2 (floor 1). No 24h cooldown. Records kill and tier history.
-     *
-     * @param killerId final-blow killer
-     * @param killerName killer display name
-     * @param victimId victim
-     * @param victimName victim display name
-     * @return true if tier was actually changed for killer (and victim); false if invalid/no fight back
+     * 24h cooldown (persistent): only the first kill of this victim by this killer in the last 24h gives tier.
+     * Revenge works once (each side gets one tier-gaining kill per 24h against the other); further kills = cooldown (no killer gain).
+     * Drain: killer gain = max(0, scaled - 1), victim loss = 3 (tiers 1–7) or 4 (tiers 8–10). Time is stored in DB so survives restart.
      */
-    public boolean processPvPKill(UUID killerId, String killerName, UUID victimId, String victimName) {
+    public ProcessPvPResult processPvPKill(UUID killerId, String killerName, UUID victimId, String victimName) {
         if (killerId == null || victimId == null || killerId.equals(victimId)) {
-            return false;
+            return ProcessPvPResult.SKIPPED;
         }
 
         int killerTierBefore = storage.getTier(killerId);
         int victimTierBefore = storage.getTier(victimId);
-
-        // Victim must have fought back (minimum damage to killer); no 24h cooldown
-        if (!plugin.getDamageTracker().victimFoughtBack(victimId, killerId)) {
-            applyVictimLossOnly(killerId, killerName, killerTierBefore, victimId, victimName, victimTierBefore);
-            return false;
-        }
-
-        // Killer gain scales with tier difference; minimum +1 for any valid kill (so tier 1 vs tier 1 still gives +1)
-        int scaledGain = (victimTierBefore - killerTierBefore + 1) / 2;
-        int killerGain = Math.max(1, Math.max(0, scaledGain));
-        int killerTierAfter = Math.min(MAX_TIER, killerTierBefore + killerGain);
-        // Victim loss: tiers 8–10 lose 3, others lose 2
         int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;
         int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - victimLoss);
 
+        // 24h cooldown (persistent in kill_records): if this killer already killed this victim in last 24h, no tier gain
+        if (storage.hasKilledWithinCooldown(killerId, victimId)) {
+            storage.setTier(victimId, victimName, victimTierAfter);
+            storage.recordKill(killerId, killerName, victimId, victimName,
+                    killerTierBefore, killerTierBefore, victimTierBefore, victimTierAfter);
+            storage.recordTierChange(victimId, victimName, victimTierBefore, victimTierAfter,
+                    TierChangeEntry.Reason.PVP_DEATH.name(), "Killed by " + killerName + " (24h cooldown – no tier gain for killer)");
+            plugin.logInfo(String.format("PvP cooldown: %s killed %s again within 24h – no tier for killer; victim %d->%d", killerName, victimName, victimTierBefore, victimTierAfter));
+            return ProcessPvPResult.COOLDOWN;
+        }
+
+        // First kill of this victim by this killer in 24h: drain formula. 5+ tiers above victim = 0 gain (no reward for stomping).
+        int killerGain;
+        if (killerTierBefore - victimTierBefore >= 5) {
+            killerGain = 0; // killer is 5+ tiers above victim — no tier gain
+        } else {
+            int scaledGain = (victimTierBefore - killerTierBefore + 1) / 2;
+            killerGain = Math.max(1, scaledGain - 1); // drain: 1 less than scaled, min 1
+            killerGain = Math.min(killerGain, MAX_TIER - killerTierBefore); // cap so we don't exceed 10
+        }
+        int killerTierAfter = Math.min(MAX_TIER, killerTierBefore + killerGain);
+
         storage.setTier(killerId, killerName, killerTierAfter);
         storage.setTier(victimId, victimName, victimTierAfter);
-
         storage.recordKill(killerId, killerName, victimId, victimName,
                 killerTierBefore, killerTierAfter, victimTierBefore, victimTierAfter);
-
         storage.recordTierChange(killerId, killerName, killerTierBefore, killerTierAfter,
                 TierChangeEntry.Reason.PVP_KILL.name(), "Killed " + victimName);
         storage.recordTierChange(victimId, victimName, victimTierBefore, victimTierAfter,
@@ -103,19 +116,7 @@ public class TierManager {
 
         plugin.getDamageTracker().clearVictimDamage(victimId, killerId);
         plugin.logInfo(String.format("PvP: %s (%d->%d) killed %s (%d->%d)", killerName, killerTierBefore, killerTierAfter, victimName, victimTierBefore, victimTierAfter));
-        return true;
-    }
-
-    /** Apply only victim loss (no killer gain) when victim did not fight back. Tiers 8–10 lose 3, others lose 2. */
-    private void applyVictimLossOnly(UUID killerId, String killerName, int killerTierBefore,
-                                      UUID victimId, String victimName, int victimTierBefore) {
-        int victimLoss = victimTierBefore >= HIGH_TIER_THRESHOLD ? VICTIM_LOSS_HIGH : VICTIM_LOSS_NORMAL;
-        int victimTierAfter = Math.max(MIN_TIER, victimTierBefore - victimLoss);
-        storage.setTier(victimId, victimName, victimTierAfter);
-        storage.recordKill(killerId, killerName, victimId, victimName,
-                killerTierBefore, killerTierBefore, victimTierBefore, victimTierAfter);
-        storage.recordTierChange(victimId, victimName, victimTierBefore, victimTierAfter,
-                TierChangeEntry.Reason.PVP_DEATH.name(), "Killed by " + killerName + " (no tier gain for killer)");
+        return ProcessPvPResult.APPLIED;
     }
 
     /**

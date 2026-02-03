@@ -1,10 +1,11 @@
 # TierSMP Configuration
 # Compatible with Paper 1.20+
 
-# Minimum damage (in half-hearts) the victim must deal to the killer to count as "fought back"
-# If victim did not fight back, killer does not gain a tier (victim still loses 2)
-pvp:
-  min-victim-damage-half-hearts: 1.0
+# PvP: no fight-back required. 24h cooldown (persistent in DB, survives server restart):
+# Only ONE kill per (killer, victim) pair per 24h gives tier to the killer. Revenge works once (each side gets one tier-gaining kill per 24h); further kills = no tier gain for killer.
+# Drain: killer gains 1 less, victim loses 1 more (victim −3 or −4, killer +0 to +9 depending on tier difference).
+# pvp section left for future options; cooldown is fixed at 24h in code.
+pvp: {}
 
 # Admin logging: log tier changes and PvP events to console
 admin-logging: true
